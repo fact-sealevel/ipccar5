@@ -161,8 +161,8 @@ def filter_temperature(
 ) -> tuple[np.ndarray, np.ndarray]:
     """
     Filter temperature trajectories [samples, years] for samples whose maximum
-    temperature falls between tmin and tmax, optionally subsetting years. 
-    This logic was originally in Filter2lmData() in prev. Import2lmData.py 
+    temperature falls between tmin and tmax, optionally subsetting years.
+    This logic was originally in Filter2lmData() in prev. Import2lmData.py
     """
     if filter_years is not None:
         year_idx = np.isin(years, filter_years)
