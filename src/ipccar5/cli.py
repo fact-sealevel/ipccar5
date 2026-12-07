@@ -1,15 +1,11 @@
+"""
+Logic for the CLI.
+"""
+
 import click
-
-from ipccar5.ipccar5_glaciers_preprocess import ar5_preprocess_glaciers
-from ipccar5.ipccar5_glaciers_fit import ar5_fit_glaciers
-from ipccar5.ipccar5_glaciers_project import ar5_project_glaciers
-from ipccar5.ipccar5_glaciers_postprocess import ar5_postprocess_glaciers
-
-from ipccar5.ipccar5_icesheets_preprocess import ar5_preprocess_icesheets
-from ipccar5.ipccar5_icesheets_fit import ar5_fit_icesheets
-from ipccar5.ipccar5_icesheets_project import ar5_project_icesheets
-from ipccar5.ipccar5_icesheets_postprocess import ar5_postprocess_icesheets
 import logging
+
+from ipccar5.service import run_glaciers, run_icesheets
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
@@ -179,26 +175,16 @@ def glaciers(
     fingerprint_dir,
     local_output_file,
 ):
+    """Project the glacier contribution using the IPCC AR5 approach."""
     click.echo("Hello from ipccar5-glaciers!")
-
-    preprocess_dict = ar5_preprocess_glaciers(
-        scenario,
-        refyear_start,
-        refyear_end,
-        start_year,
-        end_year,
-        tlm_flag,
-        pipeline_id,
-        climate_fname=climate_data_file,
-    )
-
-    fit_dict = ar5_fit_glaciers(
-        start_year=start_year, use_gmip=use_gmip, pipeline_id=pipeline_id
-    )
-
-    project_dict = ar5_project_glaciers(
-        preprocess_dict=preprocess_dict,
-        fit_dict=fit_dict,
+    run_glaciers(
+        scenario=scenario,
+        climate_data_file=climate_data_file,
+        refyear_start=refyear_start,
+        refyear_end=refyear_end,
+        start_year=start_year,
+        end_year=end_year,
+        use_gmip=use_gmip,
         rng_seed=rng_seed,
         pyear_start=pyear_start,
         pyear_end=pyear_end,
@@ -207,16 +193,10 @@ def glaciers(
         ntsamps=ntsamps,
         nsamps=nsamps,
         pipeline_id=pipeline_id,
-        glacier_fraction_file=glacier_fraction_file,
         global_output_file=global_output_file,
-    )
-
-    ar5_postprocess_glaciers(
-        locationfile=location_file,
+        glacier_fraction_file=glacier_fraction_file,
+        location_file=location_file,
         chunksize=chunksize,
-        pipeline_id=pipeline_id,
-        project_dict=project_dict,
-        preprocess_dict=preprocess_dict,
         fingerprint_dir=fingerprint_dir,
         local_output_file=local_output_file,
     )
@@ -401,48 +381,28 @@ def icesheets(
     local_wais_output_file,
     local_eais_output_file,
 ):
+    """Project the GIS and AIS contributions using the IPCC AR5 approach."""
     click.echo("Hello from the ipccar5-icesheets!")
-
-    preprocess_dict = ar5_preprocess_icesheets(
+    run_icesheets(
         scenario=scenario,
-        startyr=start_year,
-        tlm_flag=tlm_flag,
-        pipeline_id=pipeline_id,
-        climate_fname=climate_data_file,
+        climate_data_file=climate_data_file,
+        icesheet_fraction_file=icesheet_fraction_file,
         refyear_start=refyear_start,
         refyear_end=refyear_end,
-    )
-
-    fit_dict = ar5_fit_icesheets(
-        preprocess_dict=preprocess_dict,
-        pipeline_id=pipeline_id,
-    )
-
-    project_dict = ar5_project_icesheets(
+        start_year=start_year,
         rng_seed=rng_seed,
         pyear_start=pyear_start,
         pyear_end=pyear_end,
         pyear_step=pyear_step,
-        cyear_start=pyear_start,
-        cyear_end=pyear_end,
         nmsamps=nmsamps,
         ntsamps=ntsamps,
         nsamps=nsamps,
         pipeline_id=pipeline_id,
-        preprocess_dict=preprocess_dict,
-        fit_dict=fit_dict,
-        icesheet_fraction_file=icesheet_fraction_file,
         global_gis_output_file=global_gis_output_file,
         global_ais_output_file=global_ais_output_file,
         global_wais_output_file=global_wais_output_file,
         global_eais_output_file=global_eais_output_file,
-    )
-
-    ar5_postprocess_icesheets(
-        preprocess_dict=preprocess_dict,
-        project_dict=project_dict,
-        pipeline_id=pipeline_id,
-        locationfile=location_file,
+        location_file=location_file,
         chunksize=chunksize,
         fingerprint_dir=fingerprint_dir,
         local_gis_output_file=local_gis_output_file,
