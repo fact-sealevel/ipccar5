@@ -126,7 +126,7 @@ def main():
 @click.option(
     "--glacier-fraction-file",
     type=str,
-    help="Path to glacier fraction file",
+    help="Path to glacier fraction file (required for --global-regions-output-file)",
 )
 @click.option(
     "--global-output-file",
@@ -134,22 +134,9 @@ def main():
     help="Path to global output sea-level file",
 )
 @click.option(
-    "--location-file",
-    help="File that contains name, id, lat, and lon of points for localization",
-)
-@click.option(
-    "--chunksize",
-    help="Number of locations to process at a time",
-    type=int,
-    default=20,
-)
-@click.option(
-    "--fingerprint-dir", type=str, help="Path to fingerprint directory", required=True
-)
-@click.option(
-    "--local-output-file",
+    "--global-regions-output-file",
     type=str,
-    help="Path to local output sea-level file",
+    help="Path to global output sea-level file split by glacier (RGI) region",
 )
 def glaciers(
     scenario,
@@ -170,10 +157,7 @@ def glaciers(
     use_gmip,
     glacier_fraction_file,
     global_output_file,
-    location_file,
-    chunksize,
-    fingerprint_dir,
-    local_output_file,
+    global_regions_output_file,
 ):
     """Project the glacier contribution using the IPCC AR5 approach."""
     click.echo("Hello from ipccar5-glaciers!")
@@ -195,10 +179,7 @@ def glaciers(
         pipeline_id=pipeline_id,
         global_output_file=global_output_file,
         glacier_fraction_file=glacier_fraction_file,
-        location_file=location_file,
-        chunksize=chunksize,
-        fingerprint_dir=fingerprint_dir,
-        local_output_file=local_output_file,
+        global_regions_output_file=global_regions_output_file,
     )
 
 
@@ -320,39 +301,6 @@ def glaciers(
     type=str,
     help="Path to global EAIS output sea-level file",
 )
-@click.option(
-    "--location-file",
-    help="File that contains name, id, lat, and lon of points for localization",
-)
-@click.option(
-    "--chunksize",
-    help="Number of locations to process at a time",
-    type=int,
-    default=50,
-)
-@click.option(
-    "--fingerprint-dir", type=str, help="Path to fingerprint directory", required=True
-)
-@click.option(
-    "--local-gis-output-file",
-    type=str,
-    help="Path to local GIS output sea-level file",
-)
-@click.option(
-    "--local-ais-output-file",
-    type=str,
-    help="Path to local AIS output sea-level file",
-)
-@click.option(
-    "--local-wais-output-file",
-    type=str,
-    help="Path to local WAIS output sea-level file",
-)
-@click.option(
-    "--local-eais-output-file",
-    type=str,
-    help="Path to local EAIS output sea-level file",
-)
 def icesheets(
     scenario,
     start_year,
@@ -368,18 +316,11 @@ def icesheets(
     nmsamps,
     ntsamps,
     nsamps,
-    location_file,
-    chunksize,
-    fingerprint_dir,
     icesheet_fraction_file,
     global_gis_output_file,
     global_ais_output_file,
     global_wais_output_file,
     global_eais_output_file,
-    local_gis_output_file,
-    local_ais_output_file,
-    local_wais_output_file,
-    local_eais_output_file,
 ):
     """Project the GIS and AIS contributions using the IPCC AR5 approach."""
     click.echo("Hello from the ipccar5-icesheets!")
@@ -402,11 +343,4 @@ def icesheets(
         global_ais_output_file=global_ais_output_file,
         global_wais_output_file=global_wais_output_file,
         global_eais_output_file=global_eais_output_file,
-        location_file=location_file,
-        chunksize=chunksize,
-        fingerprint_dir=fingerprint_dir,
-        local_gis_output_file=local_gis_output_file,
-        local_ais_output_file=local_ais_output_file,
-        local_wais_output_file=local_wais_output_file,
-        local_eais_output_file=local_eais_output_file,
     )
