@@ -11,7 +11,6 @@ Nothing in this module reads or writes files; see ipccar5.io for that.
 from dataclasses import dataclass
 import logging
 
-import dask.array as da
 import numpy as np
 
 logger = logging.getLogger(__name__)
@@ -98,6 +97,24 @@ class IcesheetProjection:
 # ---------------------------------------------------------------------------
 # Preprocess (shared by glaciers and icesheets)
 # ---------------------------------------------------------------------------
+
+
+def check_scenario_match(
+    requested: str, found: str | None, source: str = "the climate data"
+) -> None:
+    """
+    Raise ValueError unless the scenario found in the input data matches the
+    requested scenario. found is None when the input data has no scenario.
+    """
+    if found is None:
+        raise ValueError(
+            f"{source} has no scenario, so it cannot be checked against the "
+            f"requested scenario '{requested}'."
+        )
+    if found != requested:
+        raise ValueError(
+            f"Scenario mismatch: requested '{requested}' but {source} contains '{found}'."
+        )
 
 
 def preprocess(
@@ -334,6 +351,60 @@ def project_glaciers(
     total_glac_samps = total_glac_samps * 1000
 
     return total_glac_samps, data_years
+
+
+# Glacier regions are the RGI first-order regions used by Kopp14 (Marzeion et al.
+# 2012), listed in the row order of glacier_fraction.txt as
+# (RGI id, region name, fingerprint id). Rows are sorted by fingerprint id, not by
+# region. RGI 14 and 15 share fingerprint glac7; we assume they appear in RGI order
+# (i.e. the file was produced by a stable sort). RGI 19 (Antarctic periphery) is
+# excluded, as in Kopp14.
+#
+# RGI ids and region names come from the IceID and IceName columns of Kopp14's
+# fingerprint_region_map.csv, matched to the fraction file rows on its FPID column.
+# The CSV is in kopp14_glaciers_preprocess_data.tgz at
+# https://zenodo.org/records/7478192.
+GLACIER_REGIONS = (
+    (5, "GreenlandGIC", "gis"),
+    (6, "Iceland", "glac1"),
+    (7, "Svalbard", "glac2"),
+    (9, "RussianArctic", "glac3"),
+    (10, "NorthAsia", "glac5"),
+    (13, "CentralAsia", "glac6"),
+    (14, "SouthAsiaWest", "glac7"),
+    (15, "SouthAsiaEast", "glac7"),
+    (12, "Caucasus", "glac8"),
+    (11, "CentralEurope", "glac9"),
+    (8, "Scandinavia", "glac10"),
+    (1, "Alaska", "glac11"),
+    (2, "WesternCanUS", "glac12"),
+    (4, "ArcticCanadaSouth", "glac13"),
+    (3, "ArcticCanadaNorth", "glac14"),
+    (16, "LowLatitudes", "glac15"),
+    (17, "SouthernAndes", "glac16"),
+    (18, "NewZealand", "glac17"),
+)
+
+
+def split_glacier_regions(
+    samps: np.ndarray, fractions: RegionalFractions, years: np.ndarray
+) -> np.ndarray:
+    """
+    Split [samples, years] global glacier samples into [samples, regions, years],
+    with regions in GLACIER_REGIONS order.
+    """
+    expected = [fpid for _, _, fpid in GLACIER_REGIONS]
+    if fractions.region_names != expected:
+        raise ValueError(
+            "Glacier fraction file regions do not match the expected fingerprint ids. "
+            f"Expected {expected}, got {fractions.region_names}."
+        )
+    missing_years = np.setdiff1d(years, fractions.years)
+    if missing_years.size:
+        raise ValueError(
+            f"Glacier fraction file is missing projection years: {missing_years}"
+        )
+    return apply_regional_fractions(samps, fractions, years)
 
 
 # ---------------------------------------------------------------------------
@@ -617,7 +688,7 @@ def project_icesheets(
 
 
 # ---------------------------------------------------------------------------
-# Regionalization and localization (shared)
+# Regionalization (shared)
 # ---------------------------------------------------------------------------
 
 
@@ -628,14 +699,3 @@ def apply_regional_fractions(
     year_idx = np.isin(fractions.years, years)
     frac = fractions.fractions[:, year_idx]
     return samps[:, np.newaxis, :] * frac[np.newaxis, :, :]
-
-
-def localize(samps: np.ndarray, fingerprint: np.ndarray, chunksize: int) -> da.Array:
-    """
-    Apply site fingerprint coefficients [sites] to global samples
-    [samples, years], giving local samples [samples, years, sites].
-
-    The result is a lazy dask array chunked over sites.
-    """
-    fingerprint = da.from_array(fingerprint, chunks=chunksize)
-    return np.multiply.outer(samps, fingerprint)
