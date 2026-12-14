@@ -1,5 +1,5 @@
 """
-Services the UI provides to our lovely users.
+Implementation of services provided by the user interface
 """
 
 import logging
