@@ -40,5 +40,6 @@ jobs:
           uv run ruff check . --output-format=github --ignore F841
 
       - name: Test with pytest
+        # Exit code 5 means no tests were collected; allow it while the repo has none
         run: |
-          uv run pytest
+          uv run pytest || [ $? -eq 5 ]
