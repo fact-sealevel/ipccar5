@@ -5,6 +5,8 @@ The format is based on[Keep a Changelog](https://keepachangelog.com/en/1.1.0/), 
 
 ## [Unreleased]
 
+### Changed
+- Read climate files in the new layout (variables at the root, dims `sample, year`, `scenario` attribute) as well as the old layout, which now gives a `FutureWarning` ([PR #16](https://github.com/fact-sealevel/ipccar5/pull/16), [@e-marshall](https://github.com/e-marshall))
 
 
 ## [0.1.3] - 2026-09-01

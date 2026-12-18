@@ -12,6 +12,7 @@ import numpy as np
 from scipy import interpolate as interp
 import xarray as xr
 
+from ipccar5.climate_io import read_climate_variable
 from ipccar5.core import (
     ClimateData,
     RegionalFractions,
@@ -34,61 +35,64 @@ def read_climate(
     twinyear_end: int = 2100,
 ) -> ClimateData:
     """
-    Read the two-layer model (FaIR) ensemble of variable for scenario from an
-    hdf5 file, where it is stored as [years, samples] in a group named after the
-    scenario. Years are assumed to start in 1750.
+    Read the FaIR ensemble of variable for scenario from a climate-step file,
+    as [years, samples].
 
-    A temperature target scenario, 'tlim<target>win<window>', pools the samples
-    of every scenario in the file and keeps those whose maximum surface
-    temperature between twinyear_start and twinyear_end is within window of
-    target.
+    For a standard scenario the file is read with climate_io.read_climate_variable,
+    which accepts both the new layout (variables at the root, dims (sample, year),
+    'scenario' attribute) and the old layout (variables in a group named after the
+    scenario, dims (years, samples)); old-layout files give a FutureWarning. Years
+    come from the file's 'year' coordinate, or are assumed to start in 1750 if it
+    has none.
+
+    A temperature target scenario, 'tlim<target>win<window>', needs the older
+    multi-scenario hdf5 file: it pools the samples of every scenario in the file
+    and keeps those whose maximum surface temperature between twinyear_start and
+    twinyear_end is within window of target. Years are assumed to start in 1750.
     """
-    with h5py.File(climate_fname, "r") as hf:
-        scenario_test = re.search(r"^tlim(\d*\.?\d+)win(\d*\.?\d+)$", scenario)
-        if scenario_test:
-            samps = []
-            temp_samps = []
-            for this_scenario in hf.keys():
-                if this_scenario == "year":
-                    continue
-                try:
-                    these_samps = hf[this_scenario][variable][()]
-                    these_temp_samps = hf[this_scenario]["surface_temperature"][()]
-                except Exception:
-                    raise ValueError(
-                        "Cannot extract data for this combination: {} - {}.".format(
-                            scenario, variable
-                        )
-                    )
-                samps.extend(these_samps.T)
-                temp_samps.extend(these_temp_samps.T)
-            samps = np.array(samps).T
-            temp_samps = np.array(temp_samps).T
+    scenario_test = re.search(r"^tlim(\d*\.?\d+)win(\d*\.?\d+)$", scenario)
+    if not scenario_test:
+        da = read_climate_variable(climate_fname, scenario, variable)
+        if "year" in da.coords:
+            years = da["year"].values
         else:
+            years = np.arange(1750, 1750 + da.sizes["year"])
+        return ClimateData(samples=da.values, years=years)
+
+    with h5py.File(climate_fname, "r") as hf:
+        samps = []
+        temp_samps = []
+        for this_scenario in hf.keys():
+            if this_scenario == "year":
+                continue
             try:
-                samps = hf[scenario][variable][()]
-            except ValueError as e:
+                these_samps = hf[this_scenario][variable][()]
+                these_temp_samps = hf[this_scenario]["surface_temperature"][()]
+            except Exception:
                 raise ValueError(
-                    "Exception: {}. Cannot extract data for this combination: {} - {}".format(
-                        e, scenario, variable
+                    "Cannot extract data for this combination: {} - {}.".format(
+                        scenario, variable
                     )
                 )
+            samps.extend(these_samps.T)
+            temp_samps.extend(these_temp_samps.T)
+        samps = np.array(samps).T
+        temp_samps = np.array(temp_samps).T
 
     years = np.arange(1750, 1750 + samps.shape[0])
 
-    # For a temperature target scenario, keep the samples within the target window
-    if scenario_test:
-        temp_target = float(scenario_test.group(1))
-        temp_target_window = float(scenario_test.group(2))
-        window_years_idx = np.flatnonzero(
-            np.logical_and(years >= twinyear_start, years <= twinyear_end)
-        )
-        samps_max = np.nanmax(temp_samps[window_years_idx, :], axis=0)
-        match_idx = np.logical_and(
-            samps_max >= temp_target - temp_target_window,
-            samps_max <= temp_target + temp_target_window,
-        )
-        samps = samps[:, match_idx]
+    # Keep the samples within the target window
+    temp_target = float(scenario_test.group(1))
+    temp_target_window = float(scenario_test.group(2))
+    window_years_idx = np.flatnonzero(
+        np.logical_and(years >= twinyear_start, years <= twinyear_end)
+    )
+    samps_max = np.nanmax(temp_samps[window_years_idx, :], axis=0)
+    match_idx = np.logical_and(
+        samps_max >= temp_target - temp_target_window,
+        samps_max <= temp_target + temp_target_window,
+    )
+    samps = samps[:, match_idx]
 
     return ClimateData(samples=samps, years=years)
 
