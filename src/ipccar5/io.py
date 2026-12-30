@@ -2,14 +2,13 @@
 Logic for application IO.
 """
 
+from datetime import datetime, timezone
+from importlib.metadata import version
 import os
 import re
-import time
 
 import h5py
-from netCDF4 import Dataset  # pylint: disable=no-name-in-module
 import numpy as np
-from scipy import interpolate as interp
 import xarray as xr
 
 from ipccar5.core import (
@@ -17,8 +16,10 @@ from ipccar5.core import (
     RegionalFractions,
 )
 
-# Name of the sea-level variable in output files
-SEA_LEVEL_VARIABLE = "sea_level_change"
+CF_CONVENTIONS = "CF-1.11"
+
+# Name of the sea-level variable in GMSL output files
+GMSL_VARIABLE = "sea_level_change"
 
 
 # ---------------------------------------------------------------------------
@@ -116,177 +117,92 @@ def read_regional_fractions(fname: str | os.PathLike) -> RegionalFractions:
     )
 
 
-def read_location_file(
-    location_file: str | os.PathLike,
-) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
-    """
-    Read a tab-separated location file of name, id, lat and lon. Lines
-    starting with '#' are skipped.
-
-    Returns (names, ids, lats, lons).
-    """
-    names = []
-    ids = []
-    lats = []
-    lons = []
-    comment_regex = re.compile(r"^#")
-
-    with open(location_file, "r") as f:
-        for line in f:
-            if re.search(comment_regex, line):
-                continue
-            (this_name, this_id, this_lat, this_lon) = line.split("\t")
-            names.append(this_name)
-            ids.append(int(this_id))
-            lats.append(float(this_lat))
-            lons.append(float(this_lon))
-
-    return (np.array(names), np.array(ids), np.array(lats), np.array(lons))
-
-
-def read_fingerprint(
-    fname: str | os.PathLike,
-) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-    """
-    Read a fingerprint file. Returns (fp [nlat, nlon], lats, lons).
-    """
-    with Dataset(fname, "r") as nc_fid:
-        fp = nc_fid.variables["fp"][:, :]
-        fp_lats = nc_fid.variables["lat"][:]
-        fp_lons = nc_fid.variables["lon"][:]
-    return (fp, fp_lats, fp_lons)
-
-
-def assign_fingerprint(
-    fp_filename: str | os.PathLike, qlats: np.ndarray, qlons: np.ndarray
-) -> np.ndarray:
-    """
-    Interpolate the fingerprint in fp_filename to the sites at qlats
-    [-90, 90] and qlons [-180, 180]. Returns one coefficient per site.
-    """
-    (fp, fp_lats, fp_lons) = read_fingerprint(fp_filename)
-
-    lat_sort = np.argsort(fp_lats)
-    fp_interp = interp.RectBivariateSpline(
-        fp_lats[lat_sort], fp_lons, fp[lat_sort, :], kx=1, ky=1
-    )
-    return fp_interp.ev(qlats, np.mod(qlons, 360)) * 1000
-
-
 # ---------------------------------------------------------------------------
 # Writers
 # ---------------------------------------------------------------------------
 
 
-def make_global_ds(
+def make_gmsl_ds(
     samps: np.ndarray,
+    nsamps: int,
     data_years: np.ndarray,
-    description: str,
-    scenario: str,
+    pipeline_id: str,
     baseyear: int,
-    source: str | None = None,
+    scenario: str,
+    budget_term: str,
+    source_region: str | list[str],
+    module_name: str,
+    region_names: list[str] | None = None,
 ) -> xr.Dataset:
     """
-    Build a global projection dataset with dims (samples, years, locations),
-    from samps shaped [samples, years]. Global projections have a single
-    location with id -1 and lat/lon set to inf.
-    """
-    attrs = {
-        "description": description,
-        "history": "Created " + time.ctime(time.time()),
-    }
-    if source is not None:
-        attrs["source"] = source
-    attrs["baseyear"] = baseyear
-    attrs["scenario"] = scenario
+    Build a GMSL dataset with dims (sample, year, budget_term, source_region).
 
-    return xr.Dataset(
-        data_vars={
-            SEA_LEVEL_VARIABLE: (
-                ("samples", "years", "locations"),
-                np.asarray(samps, dtype=np.float32)[:, :, np.newaxis],
-                {"units": "mm"},
-            ),
-            "lat": (
-                ("locations",),
-                np.array([np.float32(np.inf)], dtype=np.float32),
-            ),
-            "lon": (
-                ("locations",),
-                np.array([np.float32(np.inf)], dtype=np.float32),
-            ),
+    Pass a single source_region with samps shaped [samples, years], or a list
+    of source regions with samps shaped [samples, years, regions].
+    """
+    if isinstance(source_region, str):
+        source_region = [source_region]
+        samps = samps[:, :, np.newaxis]
+    # Add a length-1 budget_term axis: [samples, years, 1, regions]
+    samps = samps[:, :, np.newaxis, :]
+    created = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+    ds = xr.Dataset(
+        {
+            GMSL_VARIABLE: (
+                ("sample", "year", "budget_term", "source_region"),
+                samps,
+                {
+                    "long_name": f"global mean sea-level change relative to {baseyear}",
+                    "units": "mm",
+                },
+            )
         },
         coords={
-            "samples": np.arange(samps.shape[0]),
-            "years": data_years,
-            "locations": [-1],
+            "sample": (
+                ("sample",),
+                np.arange(nsamps),
+                {"long_name": "sample index"},
+            ),
+            "year": (
+                ("year",),
+                data_years,
+                {"long_name": "calendar year"},
+            ),
+            "budget_term": (
+                ("budget_term",),
+                [budget_term],
+                {"long_name": "sea-level budget term"},
+            ),
+            "source_region": (
+                ("source_region",),
+                source_region,
+                {"long_name": "source region of the sea-level contribution"},
+            ),
         },
-        attrs=attrs,
+        attrs={
+            "Conventions": CF_CONVENTIONS,
+            "title": f"Global mean sea-level contribution from {module_name}",
+            "source": f"FACTS2 ipccar5 {version('ipccar5')}",
+            "history": f"{created}: created by FACTS2 pipeline {pipeline_id}",
+            "baseyear": baseyear,
+            "scenario": scenario,
+        },
     )
+    if region_names is not None:
+        # Kept as an attribute rather than a coordinate so files from different
+        # modules can still be concatenated along source_region.
+        ds["source_region"].attrs["region_names"] = ", ".join(
+            f"{key}: {name}" for key, name in zip(source_region, region_names)
+        )
+    return ds
 
 
-def write_global_projection(ds: xr.Dataset, out_name: str | os.PathLike) -> None:
+def write_gmsl_projection(ds: xr.Dataset, gslr_out_name: str) -> None:
     ds.to_netcdf(
-        out_name,
+        gslr_out_name,
         mode="w",
         format="NETCDF4",
         engine="netcdf4",
-        encoding={SEA_LEVEL_VARIABLE: {"zlib": True, "complevel": 4}},
-    )
-
-
-# Missing value for the local netCDF files
-LOCAL_MISSING_VALUE = np.nan
-
-
-def make_local_ds(
-    local_sl,
-    data_years: np.ndarray,
-    site_ids: np.ndarray,
-    site_lats: np.ndarray,
-    site_lons: np.ndarray,
-    description: str,
-    scenario: str,
-    baseyear: int,
-) -> xr.Dataset:
-    """
-    Build a local projection dataset with dims (samples, years, locations),
-    from local_sl shaped [samples, years, sites].
-    """
-    return xr.Dataset(
-        {
-            SEA_LEVEL_VARIABLE: (
-                ("samples", "years", "locations"),
-                local_sl,
-                {"units": "mm", "missing_value": LOCAL_MISSING_VALUE},
-            ),
-            "lat": (("locations"), site_lats),
-            "lon": (("locations"), site_lons),
-        },
-        coords={
-            "years": data_years,
-            "locations": site_ids,
-            "samples": np.arange(local_sl.shape[0]),
-        },
-        attrs={
-            "description": description,
-            "history": "Created " + time.ctime(time.time()),
-            "source": "SLR Framework: AR5 workflow",
-            "scenario": scenario,
-            "baseyear": baseyear,
-        },
-    )
-
-
-def write_local_projection(ds: xr.Dataset, out_name: str | os.PathLike) -> None:
-    ds.to_netcdf(
-        out_name,
-        encoding={
-            SEA_LEVEL_VARIABLE: {
-                "dtype": "f4",
-                "zlib": True,
-                "complevel": 4,
-                "_FillValue": LOCAL_MISSING_VALUE,
-            }
-        },
+        encoding={GMSL_VARIABLE: {"zlib": True, "complevel": 4}},
     )
